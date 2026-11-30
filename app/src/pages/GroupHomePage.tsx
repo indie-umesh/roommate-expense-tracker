@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useLanguage } from "../context/LanguageContext";
 import { formatINR } from "../lib/money";
-import { simplifyDebts, calculateBalances } from "../lib/balances";
+import { calculatePairwiseDebts, calculateBalances } from "../lib/balances";
 import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
 import type { Group, Member, Expense, Settlement } from "../lib/types";
@@ -182,7 +182,7 @@ export const GroupHomePage: React.FC = () => {
   // Compute Balances & Simplified Transfers
   const memberIds = members.map((m) => m.id);
   const balances = calculateBalances(memberIds, expenses, settlements);
-  const simplifiedTransfers = simplifyDebts(balances);
+  const simplifiedTransfers = calculatePairwiseDebts(memberIds, expenses, settlements);
   const myBalance = balances.find((b) => b.memberId === myMember?.id)?.netPaise ?? 0n;
   const totalGroupSpent = expenses.reduce((sum, e) => sum + e.amount_paise, 0n);
 

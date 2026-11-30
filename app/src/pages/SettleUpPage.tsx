@@ -5,7 +5,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { formatINR } from "../lib/money";
-import { simplifyDebts, calculateBalances } from "../lib/balances";
+import { calculatePairwiseDebts } from "../lib/balances";
 import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
 import type { Member, Expense, Settlement } from "../lib/types";
@@ -60,10 +60,10 @@ export const SettleUpPage: React.FC = () => {
       if (error) throw error;
       return (data || []).map((exp: any) => ({
         ...exp,
-        amount_paise: BigInt(exp.amount_paise),
+        amount_paise: exp.amount_paise ? BigInt(String(exp.amount_paise).split(".")[0]) : 0n,
         splits: (exp.splits || []).map((s: any) => ({
           ...s,
-          share_paise: BigInt(s.share_paise),
+          share_paise: s.share_paise ? BigInt(String(s.share_paise).split(".")[0]) : 0n,
         })),
       }));
     },
@@ -82,7 +82,7 @@ export const SettleUpPage: React.FC = () => {
       if (error) throw error;
       return (data || []).map((s: any) => ({
         ...s,
-        amount_paise: BigInt(s.amount_paise),
+        amount_paise: s.amount_paise ? BigInt(String(s.amount_paise).split(".")[0]) : 0n,
       }));
     },
     enabled: !!groupId,
@@ -90,8 +90,7 @@ export const SettleUpPage: React.FC = () => {
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const memberIds = members.map((m) => m.id);
-  const balances = calculateBalances(memberIds, expenses, settlements);
-  const simplifiedTransfers = simplifyDebts(balances);
+  const simplifiedTransfers = calculatePairwiseDebts(memberIds, expenses, settlements);
 
   // Settle Mutation
   const recordSettlementMutation = useMutation({

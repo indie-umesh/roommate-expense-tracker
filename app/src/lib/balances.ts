@@ -15,6 +15,69 @@ export interface SimplifiedTransfer {
 }
 
 /**
+ * Pairwise bilateral netting.
+ * For each pair (A, B): net = what A owes B − what B owes A.
+ * Shows direct debts between each pair — no cross-member chain optimization.
+ */
+export function calculatePairwiseDebts(
+  allMemberIds: string[],
+  expenses: ExpenseRecord[],
+  settlements: SettlementRecord[]
+): SimplifiedTransfer[] {
+  // owes[A][B] = raw amount A owes B (un-netted)
+  const owes = new Map<string, Map<string, bigint>>();
+  for (const id of allMemberIds) {
+    owes.set(id, new Map(allMemberIds.map((id2) => [id2, 0n])));
+  }
+
+  // Expenses: each non-payer participant owes the payer their share
+  for (const exp of expenses) {
+    if (exp.deletedAt || exp.deleted_at) continue;
+    const payer = exp.paid_by_member_id || exp.paidByMemberId || "";
+    if (!owes.has(payer)) continue;
+
+    for (const split of exp.splits || []) {
+      const pid = split.member_id || split.memberId || "";
+      if (pid === payer || !owes.has(pid)) continue;
+      const share = split.share_paise ?? split.sharePaise ?? 0n;
+      if (share <= 0n) continue;
+      owes.get(pid)!.set(payer, (owes.get(pid)!.get(payer) ?? 0n) + share);
+    }
+  }
+
+  // Settlements: from paid to → reduces from's debt to to
+  for (const set of settlements) {
+    if (set.deletedAt || set.deleted_at) continue;
+    const fromId = set.from_member_id || set.fromMemberId || "";
+    const toId = set.to_member_id || set.toMemberId || "";
+    const amount = set.amount_paise ?? set.amountPaise ?? 0n;
+    if (!owes.has(fromId) || !owes.has(toId)) continue;
+    owes.get(fromId)!.set(toId, (owes.get(fromId)!.get(toId) ?? 0n) - amount);
+  }
+
+  // Net each pair once: A owes B net = owes[A][B] − owes[B][A]
+  const transfers: SimplifiedTransfer[] = [];
+
+  for (let i = 0; i < allMemberIds.length; i++) {
+    for (let j = i + 1; j < allMemberIds.length; j++) {
+      const A = allMemberIds[i];
+      const B = allMemberIds[j];
+      const AowesB = owes.get(A)!.get(B) ?? 0n;
+      const BowesA = owes.get(B)!.get(A) ?? 0n;
+      const net = AowesB - BowesA;
+
+      if (net > 0n) {
+        transfers.push({ fromMemberId: A, toMemberId: B, amountPaise: net });
+      } else if (net < 0n) {
+        transfers.push({ fromMemberId: B, toMemberId: A, amountPaise: -net });
+      }
+    }
+  }
+
+  return transfers;
+}
+
+/**
  * Greedily simplifies debts to minimal transactions.
  * Balances must sum to zero (within rounding tolerances, but here exact integer paise = 0).
  */

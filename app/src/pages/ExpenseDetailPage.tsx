@@ -61,10 +61,10 @@ export const ExpenseDetailPage: React.FC = () => {
       if (error) throw error;
       return {
         ...data,
-        amount_paise: BigInt(data.amount_paise),
+        amount_paise: data.amount_paise ? BigInt(String(data.amount_paise).split(".")[0]) : 0n,
         splits: (data.splits || []).map((s: any) => ({
           ...s,
-          share_paise: BigInt(s.share_paise),
+          share_paise: s.share_paise ? BigInt(String(s.share_paise).split(".")[0]) : 0n,
         })),
       };
     },
