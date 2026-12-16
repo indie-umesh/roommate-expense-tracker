@@ -2,4 +2,28 @@ User-agent: *
 Allow: /
 Disallow: /app/
 
+User-agent: Googlebot
+Allow: /
+Disallow: /app/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /app/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /app/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /app/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /app/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /app/
+
 Sitemap: https://roommateexpensetracker.com/sitemap-index.xml

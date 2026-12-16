@@ -1,0 +1,18 @@
+# AI Search & Crawler Discovery (ai.txt)
+# Canonical Site: https://roommateexpensetracker.com
+# Full LLM Context: https://roommateexpensetracker.com/llms.txt
+# Extended Knowledge Base: https://roommateexpensetracker.com/llms-full.txt
+
+User-Agent: *
+Allow: /
+Allow: /blog/
+Allow: /picnic-expenses-calculator
+Allow: /split-expenses-calculator-online
+Allow: /splitwise-alternative
+Allow: /tricount-alternative
+Allow: /settle-up-alternative
+Allow: /roommate-expense-tracker-excel
+Allow: /roommate-expense-tracker-google-sheets
+Allow: /roommate-expense-tracker-template
+Allow: /shared-expense-tracker-app-free
+Disallow: /app/

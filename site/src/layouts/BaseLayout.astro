@@ -49,6 +49,14 @@ const softwareSchema = {
   "name": "Roommate Expense Tracker",
   "operatingSystem": "Web, iOS, Android (PWA)",
   "applicationCategory": "FinanceApplication",
+  "isAccessibleForFree": true,
+  "featureList": [
+    "Unlimited free expense tracking with zero daily caps",
+    "Online split expenses, trip, and picnic calculators",
+    "Live Excel balance matrix and 1-click XLSX export",
+    "Pairwise bilateral debt netting and receiver settlement approval guard",
+    "Zero-OTP mobile and 6-digit PIN authentication"
+  ],
   "offers": {
     "@type": "Offer",
     "price": "0",
@@ -132,6 +140,8 @@ const articleJsonLd = articleSchema ? {
     <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
     <meta name="theme-color" content="#00966d" />
     <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt" />
+    <link rel="alternate" type="text/plain" title="LLMs Full Knowledge Base" href="/llms-full.txt" />
 
     <!-- Primary Meta Tags -->
     <title>{title}</title>
