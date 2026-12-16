@@ -123,6 +123,7 @@ export const MembersPage: React.FC = () => {
         .from("settlements")
         .select("*")
         .eq("group_id", groupId)
+        .is("deleted_at", null)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data || []).map((s: any) => ({

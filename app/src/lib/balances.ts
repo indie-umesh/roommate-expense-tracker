@@ -45,9 +45,10 @@ export function calculatePairwiseDebts(
     }
   }
 
-  // Settlements: from paid to → reduces from's debt to to
+  // Settlements: only approved settlements reduce from's debt to to
   for (const set of settlements) {
     if (set.deletedAt || set.deleted_at) continue;
+    if (set.status && set.status !== "approved") continue;
     const fromId = set.from_member_id || set.fromMemberId || "";
     const toId = set.to_member_id || set.toMemberId || "";
     const amount = set.amount_paise ?? set.amountPaise ?? 0n;
@@ -166,6 +167,7 @@ export interface SettlementRecord {
   to_member_id?: string;
   amountPaise?: bigint;
   amount_paise?: bigint;
+  status?: "pending" | "approved" | "rejected";
   deletedAt?: string | null;
   deleted_at?: string | null;
 }
@@ -209,9 +211,10 @@ export function calculateBalances(
     }
   }
 
-  // Active settlements
+  // Active approved settlements
   for (const set of settlements) {
     if (set.deletedAt || set.deleted_at) continue;
+    if (set.status && set.status !== "approved") continue;
 
     const fromId = set.from_member_id || set.fromMemberId || "";
     const toId = set.to_member_id || set.toMemberId || "";

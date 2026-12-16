@@ -48,6 +48,8 @@ export interface Expense {
   splits?: ExpenseSplit[];
 }
 
+export type SettlementStatus = "pending" | "approved" | "rejected";
+
 export interface Settlement {
   id: string;
   group_id: string;
@@ -56,6 +58,9 @@ export interface Settlement {
   amount_paise: bigint;
   settled_on: string;
   note: string | null;
+  status?: SettlementStatus;
+  approved_by?: string | null;
+  approved_at?: string | null;
   created_by: string;
   deleted_at: string | null;
   created_at: string;

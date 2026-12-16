@@ -6,7 +6,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { localizeName } from "../lib/transliterate";
 import { rupeesToPaise, paiseToRupees } from "../lib/money";
 import type { Member } from "../lib/types";
-import { X, Check, Loader2, ArrowRight, ArrowLeftRight, Receipt } from "lucide-react";
+import { X, Check, Loader2, ArrowRight, ArrowLeftRight, Receipt, Clock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
 
@@ -136,7 +136,11 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
       if (error) throw error;
     },
     onSuccess: () => {
-      confetti({ particleCount: 70, spread: 60 });
+      const toMember = members.find((m) => m.id === toMemberId);
+      const willBePending = Boolean(toMember?.user_id && toMember.user_id !== user?.id);
+      if (!willBePending) {
+        confetti({ particleCount: 70, spread: 60 });
+      }
       queryClient.invalidateQueries({ queryKey: ["group-settlements", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-expenses", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-balances", groupId] });
@@ -149,6 +153,10 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
   });
 
   const parsedAmount = parseFloat(amountRupees) || 0;
+  const selectedToMember = members.find((m) => m.id === toMemberId);
+  const requiresReceiverApproval = Boolean(
+    selectedToMember?.user_id && selectedToMember.user_id !== user?.id
+  );
   const isFormValid =
     parsedAmount > 0 &&
     fromMemberId &&
@@ -368,6 +376,18 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
                   className="w-full px-3.5 py-2 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-emerald-500 transition"
                 />
               </div>
+
+              {/* Approval Notice */}
+              {requiresReceiverApproval && selectedToMember && (
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-700/40 rounded-xl flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
+                  <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Confirmation will be sent to{" "}
+                    <strong>{localizeName(selectedToMember.display_name, currentLanguage.code)}</strong>.
+                    Settlement will complete once they approve it.
+                  </span>
+                </div>
+              )}
 
               {/* Submit Button */}
               <div className="pt-2">

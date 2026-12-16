@@ -16,6 +16,9 @@ import {
   ArrowRight,
   Plus,
   History,
+  Clock,
+  Check,
+  X,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 
@@ -27,6 +30,7 @@ export const SettleUpPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [showRecordSettlementModal, setShowRecordSettlementModal] = useState(false);
   const [settlementModalInitial, setSettlementModalInitial] = useState<{
     fromMemberId?: string;
@@ -78,6 +82,7 @@ export const SettleUpPage: React.FC = () => {
         .from("settlements")
         .select("*")
         .eq("group_id", groupId)
+        .is("deleted_at", null)
         .order("settled_on", { ascending: false });
       if (error) throw error;
       return (data || []).map((s: any) => ({
@@ -91,6 +96,8 @@ export const SettleUpPage: React.FC = () => {
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const memberIds = members.map((m) => m.id);
   const simplifiedTransfers = calculatePairwiseDebts(memberIds, expenses, settlements);
+  const pendingSettlements = settlements.filter((s) => s.status === "pending");
+  const historySettlements = settlements.filter((s) => s.status !== "pending");
 
   // Settle Mutation
   const recordSettlementMutation = useMutation({
@@ -112,15 +119,60 @@ export const SettleUpPage: React.FC = () => {
         created_by: user?.id,
       });
       if (error) throw error;
+      return { toMemberId };
     },
-    onSuccess: () => {
-      confetti({ particleCount: 70, spread: 60 });
+    onSuccess: (res) => {
+      const toM = memberMap.get(res.toMemberId);
+      const needsApproval = Boolean(toM?.user_id && toM.user_id !== user?.id);
+      if (needsApproval && toM) {
+        setNotice(
+          `Confirmation sent to ${localizeName(toM.display_name, currentLanguage.code)}! Settlement will complete once they approve it.`
+        );
+      } else {
+        setNotice(null);
+        confetti({ particleCount: 70, spread: 60 });
+      }
+      setError(null);
       queryClient.invalidateQueries({ queryKey: ["group-settlements", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-expenses", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-balances", groupId] });
     },
     onError: (err: any) => {
       setError(err?.message || "Failed to record settlement");
+    },
+  });
+
+  const respondSettlementMutation = useMutation({
+    mutationFn: async ({
+      settlementId,
+      action,
+    }: {
+      settlementId: string;
+      action: "approve" | "reject" | "cancel";
+    }) => {
+      const { error } = await supabase.rpc("respond_to_settlement", {
+        p_settlement_id: settlementId,
+        p_action: action,
+      });
+      if (error) throw error;
+      return action;
+    },
+    onSuccess: (action) => {
+      if (action === "approve") {
+        confetti({ particleCount: 70, spread: 60 });
+        setNotice("Payment approved and settled!");
+      } else if (action === "reject") {
+        setNotice("Payment request rejected.");
+      } else {
+        setNotice("Pending payment request cancelled.");
+      }
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["group-settlements", groupId] });
+      queryClient.invalidateQueries({ queryKey: ["group-expenses", groupId] });
+      queryClient.invalidateQueries({ queryKey: ["group-balances", groupId] });
+    },
+    onError: (err: any) => {
+      setError(err?.message || "Failed to update settlement");
     },
   });
 
@@ -152,6 +204,94 @@ export const SettleUpPage: React.FC = () => {
         {error && (
           <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-medium">
             {error}
+          </div>
+        )}
+
+        {notice && (
+          <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 rounded-xl text-amber-800 dark:text-amber-200 text-xs font-medium flex items-center justify-between gap-2">
+            <span>{notice}</span>
+            <button onClick={() => setNotice(null)} className="opacity-60 hover:opacity-100 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Pending Confirmations */}
+        {pendingSettlements.length > 0 && (
+          <div className="card-clean p-6 space-y-4 border-amber-300/70 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/10">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                Pending Confirmations ({pendingSettlements.length})
+              </h2>
+            </div>
+            <div className="space-y-3">
+              {pendingSettlements.map((s) => {
+                const from = memberMap.get(s.from_member_id);
+                const to = memberMap.get(s.to_member_id);
+                const isReceiverMe = to?.user_id === user?.id;
+                const canCancel = s.created_by === user?.id || from?.user_id === user?.id;
+                const fromName = from ? (from.user_id === user?.id ? t("you") : localizeName(from.display_name, currentLanguage.code)) : "Someone";
+                const toName = to ? (to.user_id === user?.id ? t("you") : localizeName(to.display_name, currentLanguage.code)) : "Someone";
+
+                return (
+                  <div
+                    key={s.id}
+                    className="p-4 bg-white dark:bg-[#111827] border border-amber-200/80 dark:border-amber-500/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="font-bold text-rose-600 dark:text-rose-400">{fromName}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">{toName}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-semibold">
+                          {isReceiverMe ? "Needs your approval" : `Waiting for ${toName}`}
+                        </span>
+                      </div>
+                      <div className="text-lg font-extrabold text-[var(--text-primary)]">
+                        {formatINR(s.amount_paise)}
+                      </div>
+                      {s.note && (
+                        <span className="inline-block text-[11px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md font-medium">
+                          💬 {s.note}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isReceiverMe ? (
+                        <>
+                          <button
+                            onClick={() => respondSettlementMutation.mutate({ settlementId: s.id, action: "reject" })}
+                            disabled={respondSettlementMutation.isPending}
+                            className="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                          <button
+                            onClick={() => respondSettlementMutation.mutate({ settlementId: s.id, action: "approve" })}
+                            disabled={respondSettlementMutation.isPending}
+                            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Approve</span>
+                          </button>
+                        </>
+                      ) : canCancel ? (
+                        <button
+                          onClick={() => respondSettlementMutation.mutate({ settlementId: s.id, action: "cancel" })}
+                          disabled={respondSettlementMutation.isPending}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[var(--text-muted)] hover:text-rose-600 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel Request
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -188,6 +328,9 @@ export const SettleUpPage: React.FC = () => {
               {simplifiedTransfers.map((item, idx) => {
                 const fromMember = memberMap.get(item.fromMemberId);
                 const toMember = memberMap.get(item.toMemberId);
+                const pendingPairSum = pendingSettlements
+                  .filter((s) => s.from_member_id === item.fromMemberId && s.to_member_id === item.toMemberId)
+                  .reduce((acc, s) => acc + s.amount_paise, 0n);
 
                 return (
                   <div
@@ -207,6 +350,12 @@ export const SettleUpPage: React.FC = () => {
                       <div className="text-xl font-extrabold text-[var(--text-primary)] mt-1">
                         {formatINR(item.amountPaise)}
                       </div>
+                      {pendingPairSum > 0n && (
+                        <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                          <Clock className="w-3 h-3" />
+                          {formatINR(pendingPairSum)} awaiting approval
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -251,18 +400,18 @@ export const SettleUpPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               <h3 className="font-bold text-sm text-[var(--text-primary)]">
-                {t("payment_history", { count: settlements.length })}
+                {t("payment_history", { count: historySettlements.length })}
               </h3>
             </div>
           </div>
 
-          {settlements.length === 0 ? (
+          {historySettlements.length === 0 ? (
             <div className="text-center py-8 text-xs text-[var(--text-muted)]">
               {t("no_payments_yet")}
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-white/10">
-              {settlements.map((s) => {
+              {historySettlements.map((s) => {
                 const from = memberMap.get(s.from_member_id);
                 const to = memberMap.get(s.to_member_id);
                 return (
@@ -288,6 +437,11 @@ export const SettleUpPage: React.FC = () => {
                             year: "numeric",
                           })}
                         </span>
+                        {s.status === "rejected" && (
+                          <span className="text-[10px] bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 px-2 py-0.5 rounded-md font-semibold">
+                            Rejected
+                          </span>
+                        )}
                         {s.note && (
                           <span className="text-[11px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md font-medium border border-indigo-200/50 dark:border-indigo-800/40">
                             💬 {s.note}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { calculateBalances, simplifyDebts } from "../balances";
+import { calculateBalances, simplifyDebts, calculatePairwiseDebts } from "../balances";
 
 describe("calculateBalances & simplifyDebts", () => {
   it("balances sum to zero after expense", () => {
@@ -133,5 +133,59 @@ describe("calculateBalances & simplifyDebts", () => {
     for (const net of testMap.values()) {
       expect(net).toBe(0n);
     }
+  });
+
+  it("pending and rejected settlements do not reduce debt until approved", () => {
+    const members = ["aman", "ritesh"];
+    const expenses = [
+      {
+        paidByMemberId: "ritesh",
+        amountPaise: 20000n,
+        splits: [
+          { memberId: "aman", sharePaise: 10000n },
+          { memberId: "ritesh", sharePaise: 10000n },
+        ],
+      },
+    ];
+
+    const pendingSettlements = [
+      {
+        fromMemberId: "aman",
+        toMemberId: "ritesh",
+        amountPaise: 10000n,
+        status: "pending" as const,
+      },
+      {
+        fromMemberId: "aman",
+        toMemberId: "ritesh",
+        amountPaise: 5000n,
+        status: "rejected" as const,
+      },
+    ];
+
+    // Debt must remain ₹100 while pending/rejected
+    const balancesBefore = calculateBalances(members, expenses, pendingSettlements);
+    expect(balancesBefore.find((b) => b.memberId === "aman")?.netPaise).toBe(-10000n);
+    expect(balancesBefore.find((b) => b.memberId === "ritesh")?.netPaise).toBe(10000n);
+
+    const pairwiseBefore = calculatePairwiseDebts(members, expenses, pendingSettlements);
+    expect(pairwiseBefore).toEqual([
+      { fromMemberId: "aman", toMemberId: "ritesh", amountPaise: 10000n },
+    ]);
+
+    // Once approved, debt clears to 0
+    const approvedSettlements = [
+      {
+        fromMemberId: "aman",
+        toMemberId: "ritesh",
+        amountPaise: 10000n,
+        status: "approved" as const,
+      },
+    ];
+
+    const balancesAfter = calculateBalances(members, expenses, approvedSettlements);
+    expect(balancesAfter.find((b) => b.memberId === "aman")?.netPaise).toBe(0n);
+    expect(balancesAfter.find((b) => b.memberId === "ritesh")?.netPaise).toBe(0n);
+    expect(calculatePairwiseDebts(members, expenses, approvedSettlements)).toEqual([]);
   });
 });
