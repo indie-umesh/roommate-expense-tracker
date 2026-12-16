@@ -5,7 +5,7 @@ import sitemap from '@astrojs/sitemap';
 
 // https://astro.build/config
 export default defineConfig({
-  site: 'https://roommatesexpensemanager.com',
+  site: 'https://roommateexpensetracker.com',
   server: {
     host: true,
     port: 4321

@@ -35,11 +35,11 @@ const {
   faqSchema,
   articleSchema,
   breadcrumbs = [
-    { name: "Home", url: "https://roommatesexpensemanager.com" }
+    { name: "Home", url: "https://roommateexpensetracker.com" }
   ]
 } = Astro.props;
 
-const siteUrl = "https://roommatesexpensemanager.com";
+const siteUrl = "https://roommateexpensetracker.com";
 const appUrl = APP_URL;
 
 // Base JSON-LD SoftwareApplication Schema
@@ -103,7 +103,7 @@ const articleJsonLd = articleSchema ? {
     "@type": "Person",
     "name": articleSchema.authorName || "Roommate Team",
     "jobTitle": "Flatmate & Engineer",
-    "url": "https://roommatesexpensemanager.com/about"
+    "url": "https://roommateexpensetracker.com/about"
   },
   "publisher": {
     "@type": "Organization",
@@ -111,7 +111,7 @@ const articleJsonLd = articleSchema ? {
     "url": siteUrl,
     "logo": {
       "@type": "ImageObject",
-      "url": "https://roommatesexpensemanager.com/logo.png"
+      "url": "https://roommateexpensetracker.com/logo.png"
     }
   },
   "mainEntityOfPage": {
@@ -140,7 +140,7 @@ const articleJsonLd = articleSchema ? {
     <meta name="keywords" content={keywords} />
     <meta name="author" content="Roommate Team" />
     <!-- Search Engine Indexing Control (Blocked for temporary domain) -->
-    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+    <meta name="robots" content="index, follow" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content={ogType} />

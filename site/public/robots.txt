@@ -1,3 +1,5 @@
-# Block all crawlers and search engine indexing on temporary staging/preview domain
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /app/
+
+Sitemap: https://roommateexpensetracker.com/sitemap-index.xml
