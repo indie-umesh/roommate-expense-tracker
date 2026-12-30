@@ -174,11 +174,15 @@ export const GroupHomePage: React.FC = () => {
   const simplifiedTransfers = calculatePairwiseDebts(memberIds, expenses, settlements);
   const personalTransfers = calculatePersonalDebts(memberIds, personalDues, personalPayments);
   const myBalance = balances.find((b) => b.memberId === myMember?.id)?.netPaise ?? 0n;
-  const myPersonalNet = personalTransfers.reduce((acc, tr) => {
-    if (tr.toMemberId === myMember?.id) return acc + tr.amountPaise;
-    if (tr.fromMemberId === myMember?.id) return acc - tr.amountPaise;
-    return acc;
-  }, 0n);
+  const personalNetOf = (memberId: string | undefined) =>
+    personalTransfers.reduce((acc, tr) => {
+      if (tr.toMemberId === memberId) return acc + tr.amountPaise;
+      if (tr.fromMemberId === memberId) return acc - tr.amountPaise;
+      return acc;
+    }, 0n);
+  const myPersonalNet = personalNetOf(myMember?.id);
+  // Headline balance = current cycle + personal dues carried over from closed cycles
+  const myTotalNet = myBalance + myPersonalNet;
   const totalGroupSpent = expenses.reduce((sum, e) => sum + e.amount_paise, 0n);
   const visibleSettlements = allSettlements.filter(
     (s) => s.kind === "personal" || (!!activeCycle && s.cycle_id === activeCycle.id)
@@ -693,15 +697,15 @@ export const GroupHomePage: React.FC = () => {
                       )}
                     </span>
                     <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
-                      myBalance > 0n
+                      myTotalNet > 0n
                         ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                        : myBalance < 0n
+                        : myTotalNet < 0n
                         ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
                         : "bg-slate-100 dark:bg-white/5 text-[var(--text-muted)]"
                     }`}>
-                      {myBalance > 0n
+                      {myTotalNet > 0n
                         ? t("you_get_back")
-                        : myBalance < 0n
+                        : myTotalNet < 0n
                         ? t("you_owe")
                         : t("all_settled_up")}
                     </span>
@@ -710,40 +714,49 @@ export const GroupHomePage: React.FC = () => {
                   <div className="mt-3">
                     <h2
                       className={`text-4xl lg:text-5xl font-black tracking-tight ${
-                        myBalance > 0n
+                        myTotalNet > 0n
                           ? "text-amber-500 dark:text-amber-400"
-                          : myBalance < 0n
+                          : myTotalNet < 0n
                           ? "text-rose-500 dark:text-rose-400"
                           : "text-[var(--text-primary)]"
                       }`}
                     >
-                      {myBalance > 0n
-                        ? `+${formatINR(myBalance)}`
-                        : myBalance < 0n
-                        ? formatINR(myBalance)
+                      {myTotalNet > 0n
+                        ? `+${formatINR(myTotalNet)}`
+                        : myTotalNet < 0n
+                        ? formatINR(myTotalNet)
                         : "₹0"}
                     </h2>
-                    <p className="text-xs text-[var(--text-muted)] mt-1.5 font-medium">
-                      {myBalance > 0n
-                        ? t("flat_owes_them", { amount: formatINR(myBalance) })
-                        : myBalance < 0n
-                        ? t("owes_flat", { amount: formatINR(-myBalance) })
-                        : t("zero_debt")}
-                    </p>
-                    {myPersonalNet !== 0n && (
-                      <button
-                        onClick={() => setActiveTab("settle")}
-                        className={`mt-2 text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer ${
-                          myPersonalNet > 0n
-                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                            : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                        }`}
-                      >
-                        {myPersonalNet > 0n
-                          ? t("personal_you_get", { amount: formatINR(myPersonalNet) })
-                          : t("personal_you_owe", { amount: formatINR(-myPersonalNet) })}{" "}
-                        →
-                      </button>
+                    {myPersonalNet === 0n ? (
+                      <p className="text-xs text-[var(--text-muted)] mt-1.5 font-medium">
+                        {myBalance > 0n
+                          ? t("flat_owes_them", { amount: formatINR(myBalance) })
+                          : myBalance < 0n
+                          ? t("owes_flat", { amount: formatINR(-myBalance) })
+                          : t("zero_debt")}
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold px-2 py-1 rounded-md bg-slate-100 dark:bg-white/5 text-[var(--text-muted)]">
+                          {t("cycle_balance_line", {
+                            no: activeCycle?.cycle_no ?? 1,
+                            amount: myBalance > 0n ? `+${formatINR(myBalance)}` : myBalance < 0n ? formatINR(myBalance) : "₹0",
+                          })}
+                        </span>
+                        <button
+                          onClick={() => setActiveTab("settle")}
+                          className={`text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer ${
+                            myPersonalNet > 0n
+                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                              : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                          }`}
+                        >
+                          {myPersonalNet > 0n
+                            ? t("personal_you_get", { amount: formatINR(myPersonalNet) })
+                            : t("personal_you_owe", { amount: formatINR(-myPersonalNet) })}{" "}
+                          →
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -761,27 +774,48 @@ export const GroupHomePage: React.FC = () => {
                       </button>
                     </div>
 
-                    {simplifiedTransfers.length === 0 ? (
+                    {simplifiedTransfers.length === 0 && personalTransfers.length === 0 ? (
                       <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
                         ✓ {t("all_debts_cleared")}
                       </p>
                     ) : (
-                      simplifiedTransfers.slice(0, 3).map((tItem, idx) => {
+                      [
+                        ...simplifiedTransfers.slice(0, 3).map((tItem) => ({ tItem, personal: false })),
+                        ...personalTransfers.map((tItem) => ({ tItem, personal: true })),
+                      ].map(({ tItem, personal }) => {
                         const fromM = memberMap.get(tItem.fromMemberId);
                         const toM = memberMap.get(tItem.toMemberId);
                         const fromName = fromM ? (fromM.user_id === user?.id ? t("you") : localizeName(fromM.display_name, currentLanguage.code)) : "Someone";
                         const toName = toM ? (toM.user_id === user?.id ? t("you") : localizeName(toM.display_name, currentLanguage.code)) : "Someone";
+                        const awaitingApproval =
+                          personal &&
+                          personalPayments.some(
+                            (s) =>
+                              s.status === "pending" &&
+                              s.from_member_id === tItem.fromMemberId &&
+                              s.to_member_id === tItem.toMemberId
+                          );
                         return (
                           <div
-                            key={idx}
-                            className="flex items-center justify-between text-xs py-1"
+                            key={`${personal ? "p" : "c"}-${tItem.fromMemberId}-${tItem.toMemberId}`}
+                            className="flex items-center justify-between gap-2 text-xs py-1"
                           >
-                            <div className="flex items-center gap-1.5 text-[var(--text-primary)]">
+                            <div className="flex items-center gap-1.5 text-[var(--text-primary)] min-w-0 flex-wrap">
                               <span className="font-semibold text-rose-500 dark:text-rose-400">{fromName}</span>
                               <ArrowRight className="w-3 h-3 text-[var(--text-muted)]" />
                               <span className="font-semibold text-indigo-600 dark:text-indigo-400">{toName}</span>
+                              {personal && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300">
+                                  {t("personal_tag")}
+                                </span>
+                              )}
+                              {awaitingApproval && (
+                                <span title={t("personal_awaiting_approval")}>
+                                  <Clock className="w-3 h-3 text-amber-500" />
+                                </span>
+                              )}
                             </div>
-                            <span className="font-bold text-[var(--text-primary)]">
+                            <span className="font-bold text-[var(--text-primary)] shrink-0">
                               {formatINR(tItem.amountPaise)}
                             </span>
                           </div>
@@ -1655,6 +1689,7 @@ export const GroupHomePage: React.FC = () => {
                       e.paid_by_member_id === member.id ||
                       e.splits?.some((s) => s.member_id === member.id)
                   );
+                  const personalNet = personalNetOf(member.id);
                   const hasPersonalDues = personalTransfers.some(
                     (tr) => tr.fromMemberId === member.id || tr.toMemberId === member.id
                   );
@@ -1689,6 +1724,20 @@ export const GroupHomePage: React.FC = () => {
 
                               {/* Financial Dues & Settlement Status Badge */}
                               <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                {personalNet !== 0n && (
+                                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                                    personalNet > 0n
+                                      ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40"
+                                      : "bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40"
+                                  }`}>
+                                    <Lock className="w-2.5 h-2.5" />
+                                    <span>
+                                      {personalNet > 0n
+                                        ? t("personal_member_gets", { amount: formatINR(personalNet) })
+                                        : t("personal_member_owes", { amount: formatINR(-personalNet) })}
+                                    </span>
+                                  </span>
+                                )}
                                 {bal !== 0n ? (
                                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                                     bal > 0n
@@ -1703,11 +1752,11 @@ export const GroupHomePage: React.FC = () => {
                                     <Lock className="w-2.5 h-2.5" />
                                     <span>{t("active_member")}</span>
                                   </span>
-                                ) : (
+                                ) : personalNet === 0n ? (
                                   <span className="text-[10px] font-medium bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md">
                                     ✓ {t("zero_debt")}
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </div>
                           </div>
