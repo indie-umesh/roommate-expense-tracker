@@ -16,6 +16,7 @@ import {
   usePersonalDues,
   usePendingCycleRequest,
   splitSettlements,
+  canRecordPayment,
 } from "../lib/ledger";
 import type { Group, Member } from "../lib/types";
 import { BottomNav } from "../components/BottomNav";
@@ -1198,6 +1199,14 @@ export const GroupHomePage: React.FC = () => {
                           )}
                         </div>
 
+                        {!canRecordPayment(fromM, toM, user?.id) ? (
+                          <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                            🔒 {t("payment_parties_only", {
+                              from: fromM ? localizeName(fromM.display_name, currentLanguage.code) : "",
+                              to: toM ? localizeName(toM.display_name, currentLanguage.code) : "",
+                            })}
+                          </p>
+                        ) : (
                         <div className="space-y-2">
                           <button
                             onClick={() =>
@@ -1228,6 +1237,7 @@ export const GroupHomePage: React.FC = () => {
                             {t("custom_amount_note")}
                           </button>
                         </div>
+                        )}
                       </div>
                     );
                   })}

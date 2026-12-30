@@ -5,7 +5,7 @@
  */
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "./supabase";
-import type { Cycle, CycleRequest, Expense, PersonalDue, Settlement } from "./types";
+import type { Cycle, CycleRequest, Expense, Member, PersonalDue, Settlement } from "./types";
 
 function toPaise(value: unknown): bigint {
   return value ? BigInt(String(value).split(".")[0]) : 0n;
@@ -118,6 +118,21 @@ export function splitSettlements(settlements: Settlement[], cycleId: string | un
   );
   const personalPayments = settlements.filter((s) => s.kind === "personal");
   return { cycleSettlements, personalPayments };
+}
+
+/**
+ * A payment belongs to the two people involved: only the payer or the receiver
+ * can record it (the database enforces the same rule). If neither has an
+ * account yet, any member may record it.
+ */
+export function canRecordPayment(
+  from: Member | undefined,
+  to: Member | undefined,
+  userId: string | undefined
+): boolean {
+  if (!from || !to || !userId) return false;
+  if (!from.user_id && !to.user_id) return true;
+  return from.user_id === userId || to.user_id === userId;
 }
 
 export function invalidateLedger(queryClient: QueryClient, groupId: string | undefined) {

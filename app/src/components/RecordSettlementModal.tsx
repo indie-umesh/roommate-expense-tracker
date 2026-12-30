@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { localizeName } from "../lib/transliterate";
 import { rupeesToPaise, paiseToRupees } from "../lib/money";
+import { canRecordPayment } from "../lib/ledger";
 import type { Member } from "../lib/types";
 import { X, Check, Loader2, ArrowRight, ArrowLeftRight, Receipt, Clock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -87,20 +88,30 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
     initialNote,
   ]);
 
+  // Payments can only be recorded by the payer or the receiver, so when a pick
+  // would leave the current user out, the other side switches to them.
+  function pairAllowed(fromId: string, toId: string) {
+    return canRecordPayment(
+      members.find((m) => m.id === fromId),
+      members.find((m) => m.id === toId),
+      user?.id
+    );
+  }
+
   function handleSelectFrom(id: string) {
     setFromMemberId(id);
-    if (toMemberId === id) {
-      const alt = members.find((m) => m.id !== id);
-      if (alt) setToMemberId(alt.id);
-    }
+    let nextTo = toMemberId;
+    if (nextTo === id) nextTo = members.find((m) => m.id !== id)?.id || "";
+    if (!pairAllowed(id, nextTo) && myMember && myMember.id !== id) nextTo = myMember.id;
+    setToMemberId(nextTo);
   }
 
   function handleSelectTo(id: string) {
     setToMemberId(id);
-    if (fromMemberId === id) {
-      const alt = members.find((m) => m.id !== id);
-      if (alt) setFromMemberId(alt.id);
-    }
+    let nextFrom = fromMemberId;
+    if (nextFrom === id) nextFrom = members.find((m) => m.id !== id)?.id || "";
+    if (!pairAllowed(nextFrom, id) && myMember && myMember.id !== id) nextFrom = myMember.id;
+    setFromMemberId(nextFrom);
   }
 
   function addQuickAmount(amount: number) {
@@ -162,11 +173,13 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
   const requiresReceiverApproval = Boolean(
     selectedToMember?.user_id && selectedToMember.user_id !== user?.id
   );
+  const isAllowedPair = pairAllowed(fromMemberId, toMemberId);
   const isFormValid =
     parsedAmount > 0 &&
     fromMemberId &&
     toMemberId &&
     fromMemberId !== toMemberId &&
+    isAllowedPair &&
     !recordSettlementMutation.isPending;
 
   return (
@@ -382,8 +395,17 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
                 />
               </div>
 
+              {fromMemberId && toMemberId && !isAllowedPair && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 rounded-xl text-xs font-medium text-rose-700 dark:text-rose-300">
+                  {t("payment_parties_only", {
+                    from: localizeName(members.find((m) => m.id === fromMemberId)?.display_name || "", currentLanguage.code),
+                    to: localizeName(selectedToMember?.display_name || "", currentLanguage.code),
+                  })}
+                </div>
+              )}
+
               {/* Approval Notice */}
-              {requiresReceiverApproval && selectedToMember && (
+              {isAllowedPair && requiresReceiverApproval && selectedToMember && (
                 <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-700/40 rounded-xl flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
                   <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                   <span>

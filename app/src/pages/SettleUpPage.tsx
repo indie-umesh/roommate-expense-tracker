@@ -8,7 +8,13 @@ import { formatINR } from "../lib/money";
 import { calculatePairwiseDebts } from "../lib/balances";
 import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
-import { useCycles, useCycleExpenses, useGroupSettlements, splitSettlements } from "../lib/ledger";
+import {
+  useCycles,
+  useCycleExpenses,
+  useGroupSettlements,
+  splitSettlements,
+  canRecordPayment,
+} from "../lib/ledger";
 import type { Member } from "../lib/types";
 import { RecordSettlementModal } from "../components/RecordSettlementModal";
 import {
@@ -325,7 +331,7 @@ export const SettleUpPage: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className={`flex items-center gap-2 ${canRecordPayment(fromMember, toMember, user?.id) ? "" : "hidden"}`}>
                       <button
                         onClick={() => {
                           setSettlementModalInitial({

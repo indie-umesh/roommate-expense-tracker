@@ -9,6 +9,7 @@ import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
 import type { Member, Expense } from "../lib/types";
 import { RecordSettlementModal } from "../components/RecordSettlementModal";
+import { canRecordPayment } from "../lib/ledger";
 import {
   ChevronLeft,
   Edit2,
@@ -405,7 +406,7 @@ export const ExpenseDetailPage: React.FC = () => {
                           <span className="font-bold text-[var(--text-primary)]">
                             {formatINR(split.share_paise)}
                           </span>
-                          {!isPayer && closedCycleNo === null && (
+                          {!isPayer && closedCycleNo === null && canRecordPayment(m, payerMember, user?.id) && (
                             <button
                               onClick={() => {
                                 setPaymentParams({

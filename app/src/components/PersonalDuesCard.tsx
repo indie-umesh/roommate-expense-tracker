@@ -7,7 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { formatINR } from "../lib/money";
 import { localizeName } from "../lib/transliterate";
-import { invalidateLedger } from "../lib/ledger";
+import { invalidateLedger, canRecordPayment } from "../lib/ledger";
 import type { SimplifiedTransfer } from "../lib/balances";
 import type { Cycle, Member, PersonalDue, Settlement } from "../lib/types";
 
@@ -140,22 +140,31 @@ export const PersonalDuesCard: React.FC<PersonalDuesCardProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <button
-                    onClick={() => payMutation.mutate(tr)}
-                    disabled={payMutation.isPending}
-                    className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    {t("mark_as_paid")}
-                  </button>
-                  <button
-                    onClick={() => onCustomPayment(tr)}
-                    className="w-full py-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-indigo-600 dark:hover:text-indigo-400 transition cursor-pointer"
-                  >
-                    {t("custom_amount_note")}
-                  </button>
-                </div>
+                {!canRecordPayment(memberMap.get(tr.fromMemberId), memberMap.get(tr.toMemberId), user?.id) ? (
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    🔒 {t("payment_parties_only", {
+                      from: localizeName(memberMap.get(tr.fromMemberId)?.display_name || "", currentLanguage.code),
+                      to: localizeName(memberMap.get(tr.toMemberId)?.display_name || "", currentLanguage.code),
+                    })}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => payMutation.mutate(tr)}
+                      disabled={payMutation.isPending}
+                      className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {t("mark_as_paid")}
+                    </button>
+                    <button
+                      onClick={() => onCustomPayment(tr)}
+                      className="w-full py-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-indigo-600 dark:hover:text-indigo-400 transition cursor-pointer"
+                    >
+                      {t("custom_amount_note")}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
