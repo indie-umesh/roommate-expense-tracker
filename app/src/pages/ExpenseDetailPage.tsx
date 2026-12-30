@@ -54,7 +54,8 @@ export const ExpenseDetailPage: React.FC = () => {
         .from("expenses")
         .select(`
           *,
-          splits:expense_splits(*)
+          splits:expense_splits(*),
+          cycle:cycles(status, cycle_no)
         `)
         .eq("id", expenseId)
         .single();
@@ -104,8 +105,11 @@ export const ExpenseDetailPage: React.FC = () => {
       : localizeName(payerMember.display_name, currentLanguage.code)
     : t("roommates");
 
+  // Bills of a closed cycle are read-only; their balances already moved to personal dues
+  const closedCycleNo = expense?.cycle?.status === "closed" ? expense.cycle.cycle_no : null;
+
   // Only the person who paid this bill (or admin) can edit details/corrections
-  const canEdit = expense && myMember && (
+  const canEdit = expense && myMember && closedCycleNo === null && (
     expense.paid_by_member_id === myMember.id || myMember.role === "admin"
   );
 
@@ -401,7 +405,7 @@ export const ExpenseDetailPage: React.FC = () => {
                           <span className="font-bold text-[var(--text-primary)]">
                             {formatINR(split.share_paise)}
                           </span>
-                          {!isPayer && (
+                          {!isPayer && closedCycleNo === null && (
                             <button
                               onClick={() => {
                                 setPaymentParams({
@@ -424,7 +428,14 @@ export const ExpenseDetailPage: React.FC = () => {
                   })}
                 </div>
 
+                {closedCycleNo !== null && (
+                  <div className="pt-3 border-t border-slate-100 dark:border-white/10 text-[11px] font-medium text-[var(--text-muted)]">
+                    🔒 {t("expense_closed_cycle", { no: closedCycleNo })}
+                  </div>
+                )}
+
                 {/* Settle / Pay Bill Action Bar */}
+                {closedCycleNo === null && (
                 <div className="pt-3 border-t border-slate-100 dark:border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                   <span className="text-[11px] text-[var(--text-muted)]">
                     {t("optimal_settle_desc")}:
@@ -460,6 +471,7 @@ export const ExpenseDetailPage: React.FC = () => {
                     </button>
                   </div>
                 </div>
+                )}
               </div>
             </div>
 

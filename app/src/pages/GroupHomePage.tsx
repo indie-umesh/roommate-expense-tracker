@@ -6,10 +6,18 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useLanguage } from "../context/LanguageContext";
 import { formatINR } from "../lib/money";
-import { calculatePairwiseDebts, calculateBalances } from "../lib/balances";
+import { calculatePairwiseDebts, calculateBalances, calculatePersonalDebts } from "../lib/balances";
 import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
-import type { Group, Member, Expense, Settlement } from "../lib/types";
+import {
+  useCycles,
+  useCycleExpenses,
+  useGroupSettlements,
+  usePersonalDues,
+  usePendingCycleRequest,
+  splitSettlements,
+} from "../lib/ledger";
+import type { Group, Member } from "../lib/types";
 import { BottomNav } from "../components/BottomNav";
 import type { NavTab } from "../components/BottomNav";
 import { ExcelSheetView } from "../components/ExcelSheetView";
@@ -18,6 +26,8 @@ import { RecordSettlementModal } from "../components/RecordSettlementModal";
 import { RemoveMemberModal } from "../components/RemoveMemberModal";
 import { SettingsModal } from "../components/SettingsModal";
 import { BrandLogo } from "../components/BrandLogo";
+import { CycleCard } from "../components/CycleCard";
+import { PersonalDuesCard } from "../components/PersonalDuesCard";
 import { MARKETING_HOMEPAGE_URL, getInviteUrl } from "../lib/config";
 import confetti from "canvas-confetti";
 import {
@@ -50,6 +60,7 @@ import {
   Globe,
   Settings,
   Clock,
+  CalendarClock,
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -69,7 +80,9 @@ export const GroupHomePage: React.FC = () => {
     fromMemberId?: string;
     toMemberId?: string;
     amountPaise?: bigint;
+    kind?: "group" | "personal";
   }>({});
+  const [sheetCycleId, setSheetCycleId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [newRoommateFirstName, setNewRoommateFirstName] = useState("");
@@ -136,48 +149,21 @@ export const GroupHomePage: React.FC = () => {
     enabled: !!groupId,
   });
 
-  // Fetch active expenses with splits
-  const { data: expenses = [] } = useQuery<Expense[]>({
-    queryKey: ["group-expenses", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("expenses")
-        .select(`*, splits:expense_splits(*)`)
-        .eq("group_id", groupId)
-        .is("deleted_at", null)
-        .order("spent_on", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data || []).map((exp: any) => ({
-        ...exp,
-        amount_paise: exp.amount_paise ? BigInt(String(exp.amount_paise).split(".")[0]) : 0n,
-        splits: (exp.splits || []).map((s: any) => ({
-          ...s,
-          share_paise: s.share_paise ? BigInt(String(s.share_paise).split(".")[0]) : 0n,
-        })),
-      }));
-    },
-    enabled: !!groupId,
-  });
+  // Ledger of the active cycle + personal dues carried over from closed cycles
+  const { data: cycles = [] } = useCycles(groupId);
+  const activeCycle = cycles.find((c) => c.status === "active");
+  const { data: expenses = [] } = useCycleExpenses(groupId, activeCycle?.id);
+  const { data: allSettlements = [] } = useGroupSettlements(groupId);
+  const { data: personalDues = [] } = usePersonalDues(groupId);
+  const { data: cycleRequest = null } = usePendingCycleRequest(groupId);
+  const { cycleSettlements: settlements, personalPayments } = splitSettlements(
+    allSettlements,
+    activeCycle?.id
+  );
 
-  // Fetch active settlements
-  const { data: settlements = [] } = useQuery<Settlement[]>({
-    queryKey: ["group-settlements", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("settlements")
-        .select("*")
-        .eq("group_id", groupId)
-        .is("deleted_at", null)
-        .order("settled_on", { ascending: false });
-      if (error) throw error;
-      return (data || []).map((s: any) => ({
-        ...s,
-        amount_paise: s.amount_paise ? BigInt(String(s.amount_paise).split(".")[0]) : 0n,
-      }));
-    },
-    enabled: !!groupId,
-  });
+  // Spreadsheet can look back at closed cycles
+  const sheetCycle = cycles.find((c) => c.id === sheetCycleId) ?? activeCycle;
+  const { data: sheetExpenses = [] } = useCycleExpenses(groupId, sheetCycle?.id);
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const myMember = members.find((m) => m.user_id === user?.id);
@@ -186,13 +172,24 @@ export const GroupHomePage: React.FC = () => {
   const memberIds = members.map((m) => m.id);
   const balances = calculateBalances(memberIds, expenses, settlements);
   const simplifiedTransfers = calculatePairwiseDebts(memberIds, expenses, settlements);
+  const personalTransfers = calculatePersonalDebts(memberIds, personalDues, personalPayments);
   const myBalance = balances.find((b) => b.memberId === myMember?.id)?.netPaise ?? 0n;
+  const myPersonalNet = personalTransfers.reduce((acc, tr) => {
+    if (tr.toMemberId === myMember?.id) return acc + tr.amountPaise;
+    if (tr.fromMemberId === myMember?.id) return acc - tr.amountPaise;
+    return acc;
+  }, 0n);
   const totalGroupSpent = expenses.reduce((sum, e) => sum + e.amount_paise, 0n);
-  const pendingSettlements = settlements.filter((s) => s.status === "pending");
+  const visibleSettlements = allSettlements.filter(
+    (s) => s.kind === "personal" || (!!activeCycle && s.cycle_id === activeCycle.id)
+  );
+  const pendingSettlements = visibleSettlements.filter((s) => s.status === "pending");
   const pendingForMe = pendingSettlements.filter(
     (s) => memberMap.get(s.to_member_id)?.user_id === user?.id
   );
-  const historySettlements = settlements.filter((s) => s.status !== "pending");
+  const historySettlements = visibleSettlements.filter((s) => s.status !== "pending");
+  const cycleVoteNeeded =
+    !!cycleRequest && !!myMember && !cycleRequest.votes.some((v) => v.member_id === myMember.id);
 
   // Realtime duplicate detection for new roommate
   const enteredFirstName = newRoommateFirstName.trim().toLowerCase();
@@ -276,6 +273,9 @@ export const GroupHomePage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["group-settlements", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-expenses", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-balances", groupId] });
+    },
+    onError: (err: any) => {
+      setSettlementNotice(err?.message || "Could not update this payment.");
     },
   });
 
@@ -663,6 +663,20 @@ export const GroupHomePage: React.FC = () => {
                 </button>
               </div>
             )}
+            {cycleVoteNeeded && (
+              <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-300/80 dark:border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs text-indigo-900 dark:text-indigo-200 font-semibold">
+                  <CalendarClock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>{t("cycle_needs_your_approval")}</span>
+                </div>
+                <button
+                  onClick={() => setActiveTab("settle")}
+                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer self-start sm:self-auto shrink-0"
+                >
+                  {t("cycle_review")} →
+                </button>
+              </div>
+            )}
             {/* Multi-column Grid on Tablet & Desktop */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
               {/* Left Column: Net Status & Financial Summary (span 5 on md/lg) */}
@@ -670,8 +684,13 @@ export const GroupHomePage: React.FC = () => {
                 {/* Clean Modern Net Balance Card */}
                 <div className="card-clean p-6 relative overflow-hidden">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                       {t("net_balance")}
+                      {activeCycle && (
+                        <span className="normal-case tracking-normal text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                          {t("cycle_label", { no: activeCycle.cycle_no })}
+                        </span>
+                      )}
                     </span>
                     <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
                       myBalance > 0n
@@ -711,6 +730,21 @@ export const GroupHomePage: React.FC = () => {
                         ? t("owes_flat", { amount: formatINR(-myBalance) })
                         : t("zero_debt")}
                     </p>
+                    {myPersonalNet !== 0n && (
+                      <button
+                        onClick={() => setActiveTab("settle")}
+                        className={`mt-2 text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer ${
+                          myPersonalNet > 0n
+                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                        }`}
+                      >
+                        {myPersonalNet > 0n
+                          ? t("personal_you_get", { amount: formatINR(myPersonalNet) })
+                          : t("personal_you_owe", { amount: formatINR(-myPersonalNet) })}{" "}
+                        →
+                      </button>
+                    )}
                   </div>
 
                   {/* Settlement Summary in Plain Words */}
@@ -902,10 +936,46 @@ export const GroupHomePage: React.FC = () => {
               </button>
             </div>
 
+            {cycles.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 px-1">
+                {cycles.map((c) => {
+                  const selected = c.id === sheetCycle?.id;
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => setSheetCycleId(c.status === "active" ? null : c.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border ${
+                        selected
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                          : "bg-white dark:bg-white/5 text-[var(--text-muted)] border-slate-200 dark:border-white/10 hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {t("cycle_label", { no: c.cycle_no })}
+                      {c.status === "active" ? ` · ${t("cycle_current")}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {sheetCycle?.status === "closed" && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs font-medium text-[var(--text-muted)] flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t("cycle_closed_readonly", {
+                    no: sheetCycle.cycle_no,
+                    from: formatDateLocale(sheetCycle.started_at, currentLanguage.code, { day: "numeric", month: "short" }),
+                    to: sheetCycle.closed_at
+                      ? formatDateLocale(sheetCycle.closed_at, currentLanguage.code, { day: "numeric", month: "short" })
+                      : "",
+                  })}
+                </span>
+              </div>
+            )}
+
             {/* Matrix View */}
             <ExcelSheetView
               members={members}
-              expenses={expenses}
+              expenses={sheetExpenses}
               onSelectExpense={(id) => navigate(`/group/${groupId}/expense/${id}`)}
             />
           </motion.div>
@@ -961,6 +1031,11 @@ export const GroupHomePage: React.FC = () => {
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-semibold">
                               {isReceiverMe ? "Needs your approval" : `Waiting for ${toName}`}
                             </span>
+                            {s.kind === "personal" && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-semibold">
+                                {t("personal_tag")}
+                              </span>
+                            )}
                           </div>
                           <div className="text-lg font-extrabold text-[var(--text-primary)]">
                             {formatINR(s.amount_paise)}
@@ -1008,6 +1083,19 @@ export const GroupHomePage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {cycleRequest && (
+              <CycleCard
+                groupId={groupId!}
+                members={members}
+                activeCycle={activeCycle}
+                request={cycleRequest}
+                openTransfers={simplifiedTransfers}
+                hasActivity={expenses.length > 0 || settlements.length > 0}
+                onNotice={setSettlementNotice}
+              />
+            )}
+
             <div className="card-clean p-6 md:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -1046,7 +1134,12 @@ export const GroupHomePage: React.FC = () => {
                     const fromName = fromM ? (fromM.user_id === user?.id ? t("you") : localizeName(fromM.display_name, currentLanguage.code)) : "Someone";
                     const toName = toM ? (toM.user_id === user?.id ? t("you") : localizeName(toM.display_name, currentLanguage.code)) : "Someone";
                     const pendingPairSum = pendingSettlements
-                      .filter((s) => s.from_member_id === tItem.fromMemberId && s.to_member_id === tItem.toMemberId)
+                      .filter(
+                        (s) =>
+                          s.kind !== "personal" &&
+                          s.from_member_id === tItem.fromMemberId &&
+                          s.to_member_id === tItem.toMemberId
+                      )
                       .reduce((acc, s) => acc + s.amount_paise, 0n);
 
                     return (
@@ -1108,6 +1201,39 @@ export const GroupHomePage: React.FC = () => {
               )}
             </div>
 
+            {personalDues.length > 0 && (
+              <PersonalDuesCard
+                groupId={groupId!}
+                members={members}
+                cycles={cycles}
+                dues={personalDues}
+                personalPayments={personalPayments}
+                transfers={personalTransfers}
+                onCustomPayment={(tr) => {
+                  setSettlementModalInitial({
+                    fromMemberId: tr.fromMemberId,
+                    toMemberId: tr.toMemberId,
+                    amountPaise: tr.amountPaise,
+                    kind: "personal",
+                  });
+                  setShowRecordSettlementModal(true);
+                }}
+                onNotice={setSettlementNotice}
+              />
+            )}
+
+            {!cycleRequest && (
+              <CycleCard
+                groupId={groupId!}
+                members={members}
+                activeCycle={activeCycle}
+                request={null}
+                openTransfers={simplifiedTransfers}
+                hasActivity={expenses.length > 0 || settlements.length > 0}
+                onNotice={setSettlementNotice}
+              />
+            )}
+
             {/* Payment History */}
             <div className="card-clean p-6 md:p-8 space-y-4">
               <div className="flex items-center justify-between">
@@ -1166,7 +1292,16 @@ export const GroupHomePage: React.FC = () => {
                                 Rejected
                               </span>
                             )}
-                            {s.note && (
+                            {s.kind === "personal" && (
+                              <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md font-semibold">
+                                {t("personal_tag")}
+                              </span>
+                            )}
+                            {s.kind === "carry_forward" ? (
+                              <span className="text-[10px] bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-md font-semibold">
+                                {t("moved_to_personal")}
+                              </span>
+                            ) : s.note && (
                               <span className="text-[11px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md font-medium border border-indigo-200/50 dark:border-indigo-800/40">
                                 💬 {s.note}
                               </span>
@@ -1520,7 +1655,10 @@ export const GroupHomePage: React.FC = () => {
                       e.paid_by_member_id === member.id ||
                       e.splits?.some((s) => s.member_id === member.id)
                   );
-                  const isLocked = bal !== 0n || hasBills;
+                  const hasPersonalDues = personalTransfers.some(
+                    (tr) => tr.fromMemberId === member.id || tr.toMemberId === member.id
+                  );
+                  const isLocked = bal !== 0n || hasBills || hasPersonalDues;
 
                   return (
                     <div
@@ -1678,6 +1816,7 @@ export const GroupHomePage: React.FC = () => {
         initialFromMemberId={settlementModalInitial.fromMemberId}
         initialToMemberId={settlementModalInitial.toMemberId}
         initialAmountPaise={settlementModalInitial.amountPaise}
+        kind={settlementModalInitial.kind}
       />
 
       {/* Settings & Language Switcher Modal */}

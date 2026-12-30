@@ -45,10 +45,17 @@ export interface Expense {
   updated_at: string;
   deleted_at: string | null;
   created_at: string;
+  cycle_id?: string | null;
+  cycle?: { status: "active" | "closed"; cycle_no: number } | null;
   splits?: ExpenseSplit[];
 }
 
 export type SettlementStatus = "pending" | "approved" | "rejected";
+
+// group: payment inside the current cycle
+// carry_forward: system entry that moved a cycle debt into personal dues
+// personal: payment against personal dues (belongs to no cycle)
+export type SettlementKind = "group" | "personal" | "carry_forward";
 
 export interface Settlement {
   id: string;
@@ -61,9 +68,52 @@ export interface Settlement {
   status?: SettlementStatus;
   approved_by?: string | null;
   approved_at?: string | null;
+  kind?: SettlementKind;
+  cycle_id?: string | null;
   created_by: string;
   deleted_at: string | null;
   created_at: string;
+}
+
+export interface Cycle {
+  id: string;
+  group_id: string;
+  cycle_no: number;
+  status: "active" | "closed";
+  started_at: string;
+  closed_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PersonalDue {
+  id: string;
+  group_id: string;
+  from_member_id: string; // owes
+  to_member_id: string; // is owed
+  amount_paise: bigint;
+  cycle_id: string | null;
+  settlement_id: string | null;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface CycleRequestVote {
+  request_id: string;
+  member_id: string;
+  user_id: string;
+  created_at: string;
+}
+
+export interface CycleRequest {
+  id: string;
+  group_id: string;
+  cycle_id: string;
+  requested_by: string | null;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  created_at: string;
+  votes: CycleRequestVote[];
 }
 
 export interface Checkpoint {

@@ -8,7 +8,8 @@ import { formatINR } from "../lib/money";
 import { calculatePairwiseDebts } from "../lib/balances";
 import { formatDateLocale } from "../lib/i18n";
 import { localizeName } from "../lib/transliterate";
-import type { Member, Expense, Settlement } from "../lib/types";
+import { useCycles, useCycleExpenses, useGroupSettlements, splitSettlements } from "../lib/ledger";
+import type { Member } from "../lib/types";
 import { RecordSettlementModal } from "../components/RecordSettlementModal";
 import {
   ChevronLeft,
@@ -52,46 +53,12 @@ export const SettleUpPage: React.FC = () => {
     enabled: !!groupId,
   });
 
-  // Fetch active expenses
-  const { data: expenses = [] } = useQuery<Expense[]>({
-    queryKey: ["group-expenses", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("expenses")
-        .select(`*, splits:expense_splits(*)`)
-        .eq("group_id", groupId)
-        .is("deleted_at", null);
-      if (error) throw error;
-      return (data || []).map((exp: any) => ({
-        ...exp,
-        amount_paise: exp.amount_paise ? BigInt(String(exp.amount_paise).split(".")[0]) : 0n,
-        splits: (exp.splits || []).map((s: any) => ({
-          ...s,
-          share_paise: s.share_paise ? BigInt(String(s.share_paise).split(".")[0]) : 0n,
-        })),
-      }));
-    },
-    enabled: !!groupId,
-  });
-
-  // Fetch active settlements
-  const { data: settlements = [] } = useQuery<Settlement[]>({
-    queryKey: ["group-settlements", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("settlements")
-        .select("*")
-        .eq("group_id", groupId)
-        .is("deleted_at", null)
-        .order("settled_on", { ascending: false });
-      if (error) throw error;
-      return (data || []).map((s: any) => ({
-        ...s,
-        amount_paise: s.amount_paise ? BigInt(String(s.amount_paise).split(".")[0]) : 0n,
-      }));
-    },
-    enabled: !!groupId,
-  });
+  // Active cycle only; personal dues are handled on the main Settle tab
+  const { data: cycles = [] } = useCycles(groupId);
+  const activeCycle = cycles.find((c) => c.status === "active");
+  const { data: expenses = [] } = useCycleExpenses(groupId, activeCycle?.id);
+  const { data: allSettlements = [] } = useGroupSettlements(groupId);
+  const { cycleSettlements: settlements } = splitSettlements(allSettlements, activeCycle?.id);
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const memberIds = members.map((m) => m.id);

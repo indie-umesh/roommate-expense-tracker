@@ -56,7 +56,54 @@ export function calculatePairwiseDebts(
     owes.get(fromId)!.set(toId, (owes.get(fromId)!.get(toId) ?? 0n) - amount);
   }
 
-  // Net each pair once: A owes B net = owes[A][B] − owes[B][A]
+  return netPairs(allMemberIds, owes);
+}
+
+export interface PersonalDueRecord {
+  from_member_id: string;
+  to_member_id: string;
+  amount_paise: bigint;
+}
+
+/**
+ * Personal dues carried over from closed cycles, netted per pair.
+ * Only approved personal payments reduce them.
+ */
+export function calculatePersonalDebts(
+  allMemberIds: string[],
+  dues: PersonalDueRecord[],
+  payments: SettlementRecord[]
+): SimplifiedTransfer[] {
+  const owes = new Map<string, Map<string, bigint>>();
+  for (const id of allMemberIds) {
+    owes.set(id, new Map(allMemberIds.map((id2) => [id2, 0n])));
+  }
+
+  for (const due of dues) {
+    const fromId = due.from_member_id;
+    const toId = due.to_member_id;
+    if (!owes.has(fromId) || !owes.has(toId) || fromId === toId) continue;
+    owes.get(fromId)!.set(toId, (owes.get(fromId)!.get(toId) ?? 0n) + due.amount_paise);
+  }
+
+  for (const set of payments) {
+    if (set.deletedAt || set.deleted_at) continue;
+    if (set.status && set.status !== "approved") continue;
+    const fromId = set.from_member_id || set.fromMemberId || "";
+    const toId = set.to_member_id || set.toMemberId || "";
+    const amount = set.amount_paise ?? set.amountPaise ?? 0n;
+    if (!owes.has(fromId) || !owes.has(toId)) continue;
+    owes.get(fromId)!.set(toId, (owes.get(fromId)!.get(toId) ?? 0n) - amount);
+  }
+
+  return netPairs(allMemberIds, owes);
+}
+
+// Net each pair once: A owes B net = owes[A][B] − owes[B][A]
+function netPairs(
+  allMemberIds: string[],
+  owes: Map<string, Map<string, bigint>>
+): SimplifiedTransfer[] {
   const transfers: SimplifiedTransfer[] = [];
 
   for (let i = 0; i < allMemberIds.length; i++) {

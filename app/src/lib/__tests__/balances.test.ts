@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { calculateBalances, simplifyDebts, calculatePairwiseDebts } from "../balances";
+import {
+  calculateBalances,
+  simplifyDebts,
+  calculatePairwiseDebts,
+  calculatePersonalDebts,
+} from "../balances";
 
 describe("calculateBalances & simplifyDebts", () => {
   it("balances sum to zero after expense", () => {
@@ -187,5 +192,38 @@ describe("calculateBalances & simplifyDebts", () => {
     expect(balancesAfter.find((b) => b.memberId === "aman")?.netPaise).toBe(0n);
     expect(balancesAfter.find((b) => b.memberId === "ritesh")?.netPaise).toBe(0n);
     expect(calculatePairwiseDebts(members, expenses, approvedSettlements)).toEqual([]);
+  });
+});
+
+describe("calculatePersonalDebts", () => {
+  const members = ["umesh", "aman", "ritesh"];
+
+  it("nets dues from different cycles per pair", () => {
+    const dues = [
+      { from_member_id: "umesh", to_member_id: "aman", amount_paise: 53904n },
+      { from_member_id: "umesh", to_member_id: "ritesh", amount_paise: 547939n },
+      { from_member_id: "aman", to_member_id: "umesh", amount_paise: 3904n },
+    ];
+
+    expect(calculatePersonalDebts(members, dues, [])).toEqual([
+      { fromMemberId: "umesh", toMemberId: "aman", amountPaise: 50000n },
+      { fromMemberId: "umesh", toMemberId: "ritesh", amountPaise: 547939n },
+    ]);
+  });
+
+  it("only approved personal payments reduce dues", () => {
+    const dues = [{ from_member_id: "umesh", to_member_id: "aman", amount_paise: 50000n }];
+    const payments = [
+      { from_member_id: "umesh", to_member_id: "aman", amount_paise: 20000n, status: "approved" as const },
+      { from_member_id: "umesh", to_member_id: "aman", amount_paise: 30000n, status: "pending" as const },
+      { from_member_id: "umesh", to_member_id: "aman", amount_paise: 5000n, status: "rejected" as const },
+    ];
+
+    expect(calculatePersonalDebts(members, dues, payments)).toEqual([
+      { fromMemberId: "umesh", toMemberId: "aman", amountPaise: 30000n },
+    ]);
+
+    const allPaid = [{ ...payments[1], status: "approved" as const }, payments[0]];
+    expect(calculatePersonalDebts(members, dues, allPaid)).toEqual([]);
   });
 });

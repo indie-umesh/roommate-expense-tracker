@@ -5,7 +5,8 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { formatINR } from "../lib/money";
 import { calculateBalances } from "../lib/balances";
-import type { Group, Member, Expense, Settlement } from "../lib/types";
+import { useCycles, useCycleExpenses, useGroupSettlements, splitSettlements } from "../lib/ledger";
+import type { Group, Member } from "../lib/types";
 import { RemoveMemberModal } from "../components/RemoveMemberModal";
 import { SettingsModal } from "../components/SettingsModal";
 import { useLanguage } from "../context/LanguageContext";
@@ -91,48 +92,12 @@ export const MembersPage: React.FC = () => {
     enabled: !!groupId,
   });
 
-  // Fetch active expenses with splits for balance & settlement lock checks
-  const { data: expenses = [] } = useQuery<Expense[]>({
-    queryKey: ["group-expenses", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("expenses")
-        .select(`*, splits:expense_splits(*)`)
-        .eq("group_id", groupId)
-        .is("deleted_at", null)
-        .order("spent_on", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data || []).map((exp: any) => ({
-        ...exp,
-        amount_paise: exp.amount_paise ? BigInt(String(exp.amount_paise).split(".")[0]) : 0n,
-        splits: (exp.splits || []).map((s: any) => ({
-          ...s,
-          share_paise: s.share_paise ? BigInt(String(s.share_paise).split(".")[0]) : 0n,
-        })),
-      }));
-    },
-    enabled: !!groupId,
-  });
-
-  // Fetch settlements for balance calculations
-  const { data: settlements = [] } = useQuery<Settlement[]>({
-    queryKey: ["group-settlements", groupId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("settlements")
-        .select("*")
-        .eq("group_id", groupId)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data || []).map((s: any) => ({
-        ...s,
-        amount_paise: s.amount_paise ? BigInt(String(s.amount_paise).split(".")[0]) : 0n,
-      }));
-    },
-    enabled: !!groupId,
-  });
+  // Active cycle expenses & settlements for balance & settlement lock checks
+  const { data: cycles = [] } = useCycles(groupId);
+  const activeCycle = cycles.find((c) => c.status === "active");
+  const { data: expenses = [] } = useCycleExpenses(groupId, activeCycle?.id);
+  const { data: allSettlements = [] } = useGroupSettlements(groupId);
+  const { cycleSettlements: settlements } = splitSettlements(allSettlements, activeCycle?.id);
 
   const balances = calculateBalances(
     members.map((m) => m.id),

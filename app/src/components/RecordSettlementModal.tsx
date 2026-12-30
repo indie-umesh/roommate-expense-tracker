@@ -20,6 +20,8 @@ interface RecordSettlementModalProps {
   initialAmountPaise?: bigint;
   initialNote?: string;
   contextTitle?: string;
+  // "personal" pays off personal dues instead of the current cycle
+  kind?: "group" | "personal";
   onSuccess?: () => void;
 }
 
@@ -41,6 +43,7 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
   initialAmountPaise,
   initialNote,
   contextTitle,
+  kind = "group",
   onSuccess,
 }) => {
   const { user } = useAuth();
@@ -131,6 +134,7 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
         settled_on: settledOn,
         note: note.trim() || null,
         created_by: user?.id,
+        kind,
       });
 
       if (error) throw error;
@@ -144,6 +148,7 @@ export const RecordSettlementModal: React.FC<RecordSettlementModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ["group-settlements", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-expenses", groupId] });
       queryClient.invalidateQueries({ queryKey: ["group-balances", groupId] });
+      queryClient.invalidateQueries({ queryKey: ["personal-dues", groupId] });
       if (onSuccess) onSuccess();
       onClose();
     },
